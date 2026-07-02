@@ -13,7 +13,10 @@
 
 class StdinReader : public QThread
 {
-    Q_OBJECT
+public:
+    explicit StdinReader(StdioBusClient *client, QObject *parent = nullptr)
+        : QThread(parent), m_client(client) {}
+
 protected:
     void run() override
     {
@@ -50,15 +53,13 @@ private:
             QByteArray line = buf.left(nl).trimmed();
             buf.remove(0, nl + 1);
             if (!line.isEmpty())
-                emit lineReceived(line);
+                QMetaObject::invokeMethod(m_client, &StdioBusClient::processLine,
+                                         Qt::QueuedConnection, line);
         }
     }
 
-signals:
-    void lineReceived(const QByteArray &line);
+    StdioBusClient *m_client;
 };
-
-#include "StdioBusClient.moc"
 
 // ── StdioBusClient ─────────────────────────────────────────────────────────────
 
@@ -137,10 +138,8 @@ void StdioBusClient::sendJson(const QJsonObject &obj)
 void StdioBusClient::startReading()
 {
     if (m_thread) return;
-    auto *reader = new StdinReader;
+    auto *reader = new StdinReader(this);
     m_thread = reader;
-    connect(reader, &StdinReader::lineReceived, this, &StdioBusClient::processLine,
-            Qt::QueuedConnection);
     m_thread->start();
 }
 
