@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QTimer>
 
 LaunchSpec::LaunchSpec(QObject *parent) : QObject(parent) {}
 
@@ -63,11 +64,18 @@ void LaunchSpec::componentComplete()
         engine->addImportPath(QDir(dir).absoluteFilePath(p));
 
     // attachTo apps don't load mainQml themselves — they inject into another client.
+    // Defer the load to the next event loop iteration: calling appEngine->load()
+    // from inside componentComplete() is a nested load on the same engine, which
+    // prevents Qt from resolving its own QML module import paths correctly.
     if (m_attachTo.isEmpty() && !m_mainQml.isEmpty()) {
         auto *appEngine = qobject_cast<QQmlApplicationEngine *>(engine);
         if (appEngine) {
-            const QString mainPath = QDir(dir).absoluteFilePath(m_mainQml);
-            appEngine->load(QUrl::fromLocalFile(mainPath));
+            const QUrl url = QUrl::fromLocalFile(QDir(dir).absoluteFilePath(m_mainQml));
+            QTimer::singleShot(0, appEngine, [appEngine, url, this]() {
+                appEngine->load(url);
+                emit completed();
+            });
+            return;
         }
     }
 
