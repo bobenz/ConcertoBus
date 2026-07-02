@@ -1,4 +1,7 @@
 #include "LaunchSpec.h"
+#include <QFileInfo>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
 
 LaunchSpec::LaunchSpec(QObject *parent) : QObject(parent) {}
 
@@ -42,3 +45,31 @@ void LaunchSpec::setAttachTo(const QString &v)
     emit attachToChanged();
 }
 
+void LaunchSpec::componentComplete()
+{
+    QQmlEngine *engine = qmlEngine(this);
+    if (!engine) {
+        emit completed();
+        return;
+    }
+
+    // Resolve paths relative to the Launch.qml file's directory.
+    QQmlContext *ctx = QQmlEngine::contextForObject(this);
+    const QString dir = ctx
+        ? QFileInfo(ctx->baseUrl().toLocalFile()).absoluteDir().absolutePath()
+        : QString();
+
+    for (const QString &p : m_importPaths)
+        engine->addImportPath(QDir(dir).absoluteFilePath(p));
+
+    // attachTo apps don't load mainQml themselves — they inject into another client.
+    if (m_attachTo.isEmpty() && !m_mainQml.isEmpty()) {
+        auto *appEngine = qobject_cast<QQmlApplicationEngine *>(engine);
+        if (appEngine) {
+            const QString mainPath = QDir(dir).absoluteFilePath(m_mainQml);
+            appEngine->load(QUrl::fromLocalFile(mainPath));
+        }
+    }
+
+    emit completed();
+}

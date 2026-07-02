@@ -3,14 +3,19 @@
 #include <QDir>
 #include <QStringList>
 #include <QQmlEngine>
+#include <QQmlParserStatus>
 #include <QtQml/qqml.h>
 
 // Self-describing application descriptor, loaded from Launch.qml.
 // The daemon reads it to discover the process; ConcertoBusHost reads it
-// to configure the bus client and load the main QML component.
-class LaunchSpec : public QObject
+// to configure the bus client.
+//
+// Implements QQmlParserStatus: componentComplete() automatically adds
+// importPaths to the engine and loads mainQml when not using attachTo.
+class LaunchSpec : public QObject, public QQmlParserStatus
 {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
     QML_ELEMENT
     Q_PROPERTY(QString name READ name WRITE setName NOTIFY nameChanged)
     Q_PROPERTY(QString transport READ transport WRITE setTransport NOTIFY transportChanged)
@@ -40,14 +45,9 @@ public:
     QString attachTo() const { return m_attachTo; }
     void setAttachTo(const QString &v);
 
-    // Add all importPaths (resolved relative to baseDir) to engine.
-    void applyImportPaths(QQmlEngine *engine, const QString &baseDir) const {
-        for (const QString &rel : m_importPaths)
-            engine->addImportPath(QDir(baseDir).absoluteFilePath(rel));
-    }
-
-    // Called by ConcertoBusHost after the main component is loaded.
-    void emitCompleted() { emit completed(); }
+    // QQmlParserStatus
+    void classBegin() override {}
+    void componentComplete() override;
 
 signals:
     void nameChanged();
@@ -56,7 +56,7 @@ signals:
     void importPathsChanged();
     void mainQmlChanged();
     void attachToChanged();
-    void completed();   // maps to onCompleted: {} in QML
+    void completed();   // emitted from componentComplete(); maps to onCompleted: {} in QML
 
 private:
     QString     m_name;

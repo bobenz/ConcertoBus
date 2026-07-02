@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
 
     if (argc < 2) {
-        qCritical("Usage: ConcertoBusHost <path/to/Launch.qml>");
+        qCritical("Usage: client <path/to/Launch.qml>");
         return 1;
     }
 
@@ -29,7 +29,8 @@ int main(int argc, char *argv[])
     }
     const QString launchDir = launchInfo.absoluteDir().absolutePath();
 
-    // Phase 1 — load LaunchSpec from Launch.qml
+    // Phase 1 — pre-read LaunchSpec to get transport / name / attachTo
+    //           before creating the bus client and the real engine.
     QQmlEngine specEngine;
     qmlRegisterType<LaunchSpec>("ConcertoBus", 1, 0, "LaunchSpec");
 
@@ -39,7 +40,6 @@ int main(int argc, char *argv[])
             qCritical() << e.toString();
         return 1;
     }
-
     QScopedPointer<QObject> specObj(specComp.create());
     LaunchSpec *spec = qobject_cast<LaunchSpec *>(specObj.get());
     if (!spec) {
@@ -47,13 +47,13 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // Phase 2 — create the transport-appropriate client
+    // Phase 2 — create the transport-appropriate bus client
     AbstractBusClient *client =
         (spec->transport() == QLatin1String("tcp"))
             ? static_cast<AbstractBusClient *>(new BusClient(&app))
             : static_cast<AbstractBusClient *>(new StdioBusClient(&app));
 
-    // attachTo fast-path: send an inject command to the target and exit
+    // attachTo fast-path: send inject to the target host and exit
     if (!spec->attachTo().isEmpty()) {
         const QString mainPath = QDir(launchDir).absoluteFilePath(spec->mainQml());
         const QString appName  = spec->name();
@@ -72,23 +72,20 @@ int main(int argc, char *argv[])
     }
 
     client->setName(spec->name());
-
-    // Phase 3 — main app engine
-    QQmlApplicationEngine engine;
-    spec->applyImportPaths(&engine, launchDir);
-
-    engine.rootContext()->setContextProperty(QStringLiteral("busClient"), client);
-
     client->connectToBus();
     for (const QString &tag : spec->subscribes())
         client->subscribe(tag);
 
-    const QString mainPath = QDir(launchDir).absoluteFilePath(spec->mainQml());
-    engine.load(QUrl::fromLocalFile(mainPath));
+    // Phase 3 — load Launch.qml in the real engine.
+    // LaunchSpec::componentComplete() fires automatically and:
+    //   • adds importPaths to the engine
+    //   • loads mainQml
+    //   • emits completed() (→ onCompleted: {} handler in Launch.qml)
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("busClient"), client);
+    engine.load(QUrl::fromLocalFile(launchInfo.absoluteFilePath()));
     if (engine.rootObjects().isEmpty())
         return 1;
-
-    spec->emitCompleted();
 
     return app.exec();
 }
