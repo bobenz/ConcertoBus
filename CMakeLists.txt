@@ -65,7 +65,21 @@ set_target_properties(TcpTransportPlugin PROPERTIES
 # ── WebSocket transport plugin (optional) ─────────────────────────────────────
 if(CONCERTO_BUS_WS)
     find_package(Qt6 REQUIRED COMPONENTS WebSockets)
-    # Written in Step 4 — placeholder.
+
+    qt_add_plugin(WebSocketTransportPlugin MODULE
+        CLASS_NAME WebSocketTransport
+        bus/IBusTransport.h
+        bus/IBusTransport.cpp
+        transports/websocket/WebSocketTransport.h
+        transports/websocket/WebSocketTransport.cpp
+    )
+    set_target_properties(WebSocketTransportPlugin PROPERTIES OUTPUT_NAME "WebSocketTransport")
+    target_include_directories(WebSocketTransportPlugin PRIVATE transports/websocket bus)
+    target_link_libraries(WebSocketTransportPlugin PRIVATE Qt6::Core Qt6::WebSockets)
+    set_target_properties(WebSocketTransportPlugin PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY ${PLUGIN_OUTPUT_DIR}
+        RUNTIME_OUTPUT_DIRECTORY ${PLUGIN_OUTPUT_DIR}
+    )
 endif()
 
 # ── XMPP gateway plugin (optional) ───────────────────────────────────────────

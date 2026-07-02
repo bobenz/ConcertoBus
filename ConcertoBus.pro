@@ -7,6 +7,7 @@ SUBDIRS  = \
     bus/router \
     transports/stdio \
     transports/tcp \
+    transports/websocket \
     gateways/xmpp \
     bus/buscore \
     client \
@@ -23,6 +24,3 @@ SUBDIRS  = \
     tests/tst_local \
     demo/Qt5ClientApp
 
-# Uncomment when implemented:
-# SUBDIRS += transports/websocket
-# SUBDIRS += gateways/xmpp

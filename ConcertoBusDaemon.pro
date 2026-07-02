@@ -7,6 +7,7 @@ SUBDIRS = \
     bus/router \
     transports/stdio \
     transports/tcp \
+    transports/websocket \
     gateways/xmpp \
     bus/buscore \
     daemon \

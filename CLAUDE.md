@@ -18,7 +18,7 @@ cmake --build build --config RelWithDebInfo
 
 CMake build options:
 - `CONCERTO_BUS_XMPP=ON` — build the XMPP gateway plugin (requires QXmpp at `D:\Qt\qxmpp-installed`)
-- `CONCERTO_BUS_WS=ON` — build the WebSocket transport plugin (placeholder, not yet implemented)
+- `CONCERTO_BUS_WS=ON` — build the WebSocket transport plugin (requires `Qt6::WebSockets`)
 
 ## Tests
 
