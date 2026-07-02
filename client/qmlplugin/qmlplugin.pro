@@ -12,6 +12,7 @@ INCLUDEPATH += ..
 HEADERS += \
     ../AbstractBusClient.h \
     ../BusClient.h \
+    ../ConcertoBusPlugin.h \
     ../LaunchSpec.h \
     ../StdioBusClient.h
 

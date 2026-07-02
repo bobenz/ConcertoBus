@@ -127,6 +127,7 @@ qt_add_qml_module(ConcertoBusQml
         client/BusClient.h          client/BusClient.cpp
         client/LaunchSpec.h         client/LaunchSpec.cpp
         client/StdioBusClient.h     client/StdioBusClient.cpp
+        client/ConcertoBusPlugin.h
         client/ConcertoBusPlugin.cpp
 )
 target_link_libraries(ConcertoBusQml PRIVATE ConcertoBusClient Qt6::Qml Qt6::Quick)
