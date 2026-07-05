@@ -36,6 +36,7 @@ private:
 
     QString  m_name;
     bool     m_registered = false;
+    bool     m_standalone = false;
     QFile   *m_stdout = nullptr;
     QThread *m_thread = nullptr;
 };

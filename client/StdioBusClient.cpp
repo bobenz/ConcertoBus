@@ -93,6 +93,7 @@ void StdioBusClient::connectToBus()
     const bool hasPipe = !isatty(fileno(stdin));
 #endif
     if (!hasPipe) {
+        m_standalone = true;
         m_registered = true;
         emit connectedChanged();
         return;
@@ -125,6 +126,7 @@ void StdioBusClient::publish(const QString &to, const QJsonObject &data)
 
 void StdioBusClient::sendJson(const QJsonObject &obj)
 {
+    if (m_standalone) return;
     if (!m_stdout) {
         m_stdout = new QFile(this);
 #ifdef Q_OS_WIN
