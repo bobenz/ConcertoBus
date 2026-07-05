@@ -53,8 +53,9 @@ private:
             QByteArray line = buf.left(nl).trimmed();
             buf.remove(0, nl + 1);
             if (!line.isEmpty())
-                QMetaObject::invokeMethod(m_client, &StdioBusClient::processLine,
-                                         Qt::QueuedConnection, line);
+                QMetaObject::invokeMethod(m_client, "processLine",
+                                         Qt::QueuedConnection,
+                                         Q_ARG(QByteArray, line));
         }
     }
 
