@@ -8,6 +8,17 @@
 #include <QUrl>
 #include <QtQml>
 
+#ifdef Q_OS_WIN
+#  include <windows.h>
+static bool stdinIsPipe()
+{
+    return GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE;
+}
+#else
+#  include <unistd.h>
+static bool stdinIsPipe() { return !isatty(fileno(stdin)); }
+#endif
+
 #include "../AbstractBusClient.h"
 #include "../BusClient.h"
 #include "../LaunchSpec.h"
@@ -72,9 +83,15 @@ int main(int argc, char *argv[])
     }
 
     client->setName(spec->name());
-    client->connectToBus();
-    for (const QString &tag : spec->subscribes())
-        client->subscribe(tag);
+
+    // Standalone: stdio transport with no daemon pipe — skip bus connection entirely.
+    // TCP transport always attempts to connect (server must be running).
+    const bool standalone = (spec->transport() != QLatin1String("tcp")) && !stdinIsPipe();
+    if (!standalone) {
+        client->connectToBus();
+        for (const QString &tag : spec->subscribes())
+            client->subscribe(tag);
+    }
 
     // Phase 3 — load Launch.qml in the real engine.
     // LaunchSpec::componentComplete() fires automatically and:
