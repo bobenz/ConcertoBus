@@ -126,6 +126,12 @@ bool ProcessManager::launch(const QString &name)
             onProcessFinished(name, -1, static_cast<int>(QProcess::CrashExit));
     });
 
+    // Tell the child it was launched by the bus daemon so client.exe
+    // connects to the bus instead of running standalone.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("CONCERTO_BUS_MANAGED"), QStringLiteral("1"));
+    e.process->setProcessEnvironment(env);
+
     e.process->start(resolve(e.exe), e.args);
     return e.process->waitForStarted(3000) || e.process->state() == QProcess::Starting;
 }

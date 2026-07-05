@@ -8,16 +8,6 @@
 #include <QUrl>
 #include <QtQml>
 
-#ifdef Q_OS_WIN
-#  include <windows.h>
-static bool stdinIsPipe()
-{
-    return GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_PIPE;
-}
-#else
-#  include <unistd.h>
-static bool stdinIsPipe() { return !isatty(fileno(stdin)); }
-#endif
 
 #include "../AbstractBusClient.h"
 #include "../BusClient.h"
@@ -84,10 +74,11 @@ int main(int argc, char *argv[])
 
     client->setName(spec->name());
 
-    // Standalone: stdio transport with no daemon pipe — skip bus connection entirely.
-    // TCP transport always attempts to connect (server must be running).
-    const bool standalone = (spec->transport() != QLatin1String("tcp")) && !stdinIsPipe();
-    if (!standalone) {
+    // Connect to the bus only when pm.exe launched this process.
+    // pm.exe stamps CONCERTO_BUS_MANAGED=1 in the child environment.
+    // Any other launch (Qt Creator, shell, double-click) runs standalone.
+    const bool managedByDaemon = qEnvironmentVariableIsSet("CONCERTO_BUS_MANAGED");
+    if (managedByDaemon) {
         client->connectToBus();
         for (const QString &tag : spec->subscribes())
             client->subscribe(tag);
