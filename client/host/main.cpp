@@ -84,14 +84,13 @@ int main(int argc, char *argv[])
             client->subscribe(tag);
     }
 
-    // Phase 3 — load Launch.qml in the real engine.
-    // LaunchSpec::componentComplete() fires automatically and:
-    //   • adds importPaths to the engine
-    //   • loads mainQml
-    //   • emits completed() (→ onCompleted: {} handler in Launch.qml)
+    // Phase 3 — configure engine from the pre-read spec and load mainQml.
     QQmlApplicationEngine engine;
+    for (const QString &p : spec->importPaths())
+        engine.addImportPath(QDir(launchDir).absoluteFilePath(p));
     engine.rootContext()->setContextProperty(QStringLiteral("busClient"), client);
-    engine.load(QUrl::fromLocalFile(launchInfo.absoluteFilePath()));
+    const QString mainPath = QDir(launchDir).absoluteFilePath(spec->mainQml());
+    engine.load(QUrl::fromLocalFile(mainPath));
     if (engine.rootObjects().isEmpty())
         return 1;
 
