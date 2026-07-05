@@ -90,14 +90,26 @@ BusConfig *BusConfigLoader::load(const QString &qmlFilePath)
             qInfo() << "[BusConfigLoader] InjectApp:" << spec->name()
                     << "→" << spec->attachTo();
         } else {
-            def->setExe(clientExe);
-            def->setArgs({launchQml});
-            def->setWorkingDir(appDir);
+            // If exe is declared in Launch.qml use it; otherwise default to client.exe + launchQml.
+            if (spec->exe().isEmpty()) {
+                def->setExe(clientExe);
+                def->setArgs({launchQml});
+            } else {
+                def->setExe(QDir(appDir).absoluteFilePath(spec->exe()));
+                def->setArgs(spec->args());
+            }
+            def->setWorkingDir(spec->workingDir().isEmpty()
+                ? appDir
+                : QDir(appDir).absoluteFilePath(spec->workingDir()));
+            def->setAutoRestart(spec->autoRestart());
+            def->setRestartDelay(spec->restartDelay());
+            def->setMaxRestarts(spec->maxRestarts());
             if (app->autoLaunch())
                 def->start();
             qInfo() << "[BusConfigLoader] App:" << spec->name()
                     << "transport:" << spec->transport()
-                    << "autoLaunch:" << app->autoLaunch();
+                    << "autoLaunch:" << app->autoLaunch()
+                    << "autoRestart:" << spec->autoRestart();
         }
         config->addProcess(def);
 
