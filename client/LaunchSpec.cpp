@@ -53,6 +53,8 @@ void LaunchSpec::componentComplete()
         const QString dir = ctx
             ? QFileInfo(ctx->baseUrl().toLocalFile()).absoluteDir().absolutePath()
             : QString();
+        if (!dir.isEmpty())
+            engine->addImportPath(dir);
         for (const QString &p : m_importPaths)
             engine->addImportPath(QDir(dir).absoluteFilePath(p));
     }

@@ -86,6 +86,7 @@ int main(int argc, char *argv[])
 
     // Phase 3 — configure engine from the pre-read spec and load mainQml.
     QQmlApplicationEngine engine;
+    engine.addImportPath(launchDir);
     for (const QString &p : spec->importPaths())
         engine.addImportPath(QDir(launchDir).absoluteFilePath(p));
     engine.rootContext()->setContextProperty(QStringLiteral("busClient"), client);
