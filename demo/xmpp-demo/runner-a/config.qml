@@ -9,10 +9,6 @@ import QtQml 2.0
 import ConcertoBusConfig 1.0
 
 BusConfig {
-    transports: [
-        Transport { plugin: "tcp"; port: 49152 }
-    ]
-
     gateways: [
         Gateway {
             plugin:   "xmpp"
@@ -22,7 +18,7 @@ BusConfig {
         }
     ]
 
-    App { id: sns; path: "../SensorApp" }
+    App { id: sns; path: "../../SensorApp" }
 
     Component.onCompleted: sns.start()
 }
