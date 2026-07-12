@@ -76,7 +76,10 @@ bus/                    Daemon core
   main.cpp              Entry point: parses config, loads plugins, starts BusCore
   BusCore.h/.cpp        Central wiring: IBusTransport* list + Router + ProcessManager
   Router.h/.cpp         Pure routing: registry, subscriptions, offline queues
-  ProcessManager.h/.cpp QProcess lifecycle: launch, kill, restart, autoRestart
+  ProcessManager.h/.cpp launch/kill/restart across QProcess and in-process apps
+  IInProcessHost.h      Core-only seam ProcessManager calls for in-process apps
+  InProcessTransport.h/.cpp  IBusTransport + IInProcessHost: one QQmlEngine per
+                             in-process app, loaded directly in the daemon
   IBusTransport.h/.cpp  Plugin interface + ClientId typedef (quintptr)
   IBusGateway.h/.cpp    Plugin interface for federation gateways
   BusServer.h/.cpp      (legacy, unused — superseded by BusCore)
@@ -99,6 +102,8 @@ client/
   AbstractBusClient.h/.cpp      Abstract base: name, connected, subscribe, publish, etc.
   BusClient.h/.cpp              TCP implementation (QTcpSocket). QML_ELEMENT.
   StdioBusClient.h/.cpp         Stdio implementation. QML_ELEMENT. Used inside client.exe.
+  InProcessBusClient.h/.cpp     In-process implementation. Talks to InProcessTransport via
+                                 direct calls instead of a socket/pipe. Daemon-only.
   LaunchSpec.h/.cpp             QML type describing an app (name, transport, attachTo, …).
   ConcertoBusPlugin.cpp         QML plugin registration.
   host/main.cpp                 Generic QML host (client.exe): loads Launch.qml, creates
@@ -149,27 +154,43 @@ docs/
 - Publish addressing: `"tagname"` broadcasts; `"tagname:TargetName"` unicasts.
 - Emits `published(tag, sender, data)` signal — connected to `IBusGateway::onLocalPublish`.
 
-**`ProcessManager`** — QProcess lifecycle.
-- `Entry` struct: exe, args, workingDir, subscribes, transport, attachTo, mainQmlUrl, autoLaunch, autoRestart, restartCount, maxRestarts.
+**`ProcessManager`** — launch/kill/restart across two modes: spawned `QProcess` and
+in-process (see `InProcessTransport` below).
+- `Entry` struct: exe, args, workingDir, subscribes, transport, attachTo, mainQmlUrl, autoLaunch, autoRestart, restartCount, maxRestarts, inProcess, launchQmlPath.
 - `attachTo` non-empty → inject-style app; no QProcess is spawned on `launch`.
-- Guard in `load()`: skip entries where both `exe` and `attachTo` are empty.
-- Signals: `processStarted(name)`, `processStopped(name)`, `processCrashed(name)`.
+- `exe` **and** `attachTo` both empty → `inProcess = true`; `launch()`/`kill()`/`isRunning()` delegate to an injected `IInProcessHost` instead of touching `QProcess`. `restart()` for this mode is synchronous (`kill(); launch();`) since there's no `QProcess::finished` to wait for.
+- `exe` set → real process spawn, unchanged.
+- Signals: `processStarted(name)`, `processStopped(name)`, `processCrashed(name)` (QProcess mode only — in-process apps report lifecycle via the normal register/watcher path through `BusCore`, not these signals).
 
 **`IBusTransport`** interface — `ClientId = quintptr`.
 - Signals: `clientConnected(ClientId)`, `clientDisconnected(ClientId)`, `messageReceived(ClientId, QByteArray)`.
 - Methods: `send(ClientId, QByteArray)`, `closeClient(ClientId)`.
-- `StdioTransport` is built-in (static). `TcpTransport` is a Qt MODULE plugin loaded via `QPluginLoader`.
+- `StdioTransport` is built-in (static). `TcpTransport` is a Qt MODULE plugin loaded via `QPluginLoader`. `InProcessTransport` is built-in (static, daemon-only).
+
+**`InProcessTransport`** (`bus/InProcessTransport.h/.cpp`) — hosts apps directly inside
+the daemon process instead of spawning them, one dedicated `QQmlEngine` per app.
+- Implements both `IBusTransport` (so `BusCore` drives it exactly like `StdioTransport`/`TcpTransport` — no `BusCore` changes were needed) and `IInProcessHost` (the seam `ProcessManager` calls through).
+- `launch(name, launchQmlPath)`: creates a `QQmlApplicationEngine`, loads `Launch.qml` via `QQmlComponent` (mirrors `client/host/main.cpp`'s sequence), creates an `InProcessBusClient`, sets it as the `busClient` context property, then loads `mainQml`.
+- `ClientId` is the `InProcessBusClient` pointer cast to `quintptr`, consistent with other transports deriving ids from a connection object pointer.
+- `kill(name)` closes any top-level window, emits `clientDisconnected`, then deletes the engine (which cascades to the `InProcessBusClient`, parented to it).
+- Kept out of `BusProcessManager`/`BusCoreLib` (separate `BusInProcessHost` CMake target, needs `Qt6::Gui`/`Qt6::Quick`/`ConcertoBusClient`) so those libs and their unit tests stay Gui/Quick-free.
+- The daemon (`bus/main.cpp`) is a `QGuiApplication` with `setQuitOnLastWindowClosed(false)` — required for in-process apps to render real windowed QML without one app's window closing quitting the whole daemon.
+
+**`InProcessBusClient`** (`client/InProcessBusClient.h/.cpp`) — `AbstractBusClient` implementation for
+in-process apps. Talks to its owning `InProcessTransport` via direct function calls (`receiveFromClient`/`deliver`) instead of a socket or pipe; otherwise behaves identically to `StdioBusClient`/`BusClient` from the QML app's point of view (same `busClient` API).
 
 **`IBusGateway`** interface — federation.
 - `start(QVariantMap config)` — called once after loading.
 - Hooks: `onLocalRegister/Unregister`, `onLocalSubscribe/Unsubscribe`, `onLocalPublish`.
 - Signal: `remotePublished(tag, sender, data)` — injected into local Router.
 - `XmppGateway`: each runner is an XMPP client; local processes appear as XMPP presence resources; subscriptions and publishes are forwarded as `<message>` stanzas to peer runners.
+- Federation works transparently for in-process apps too — `BusCore::dispatchCommand` calls gateway hooks for every registered client regardless of which `IBusTransport` it came from.
 
 **Config loading** (`bus/config/`):
 - `BusConfig` / `App` / `Transport` / `Gateway` are small `QObject` types registered under `ConcertoBusConfig 1.0`.
 - `BusConfigLoader` scans each `App { path: "..." }` for a `Launch.qml`, reads it via a minimal `LaunchSpecReader` (not the full QML plugin), and builds `ProcessDef` entries.
 - `LaunchSpecReader` mirrors `LaunchSpec` properties so the daemon can parse `Launch.qml` without importing `ConcertoBus 1.0`.
+- Per app: `attachTo` set → inject-style; `exe` set → spawn that executable; **`exe` empty (the default when a `Launch.qml` doesn't declare one) → in-process**, loaded directly inside the daemon. `ProcessDef.launchQmlPath` is always populated with the absolute `Launch.qml` path.
 
 ---
 

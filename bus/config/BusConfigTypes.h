@@ -45,6 +45,9 @@ class ProcessDef : public QObject
     // Set when the app injects into an existing client instead of spawning a new process.
     Q_PROPERTY(QString attachTo   READ attachTo   WRITE setAttachTo   NOTIFY attachToChanged)
     Q_PROPERTY(QString mainQmlUrl READ mainQmlUrl WRITE setMainQmlUrl NOTIFY mainQmlUrlChanged)
+    // Absolute path to this app's Launch.qml, populated for every app regardless
+    // of mode; used to re-load Launch.qml in a real engine for in-process apps.
+    Q_PROPERTY(QString launchQmlPath READ launchQmlPath WRITE setLaunchQmlPath NOTIFY launchQmlPathChanged)
 public:
     explicit ProcessDef(QObject *parent = nullptr) : QObject(parent) {}
 
@@ -74,8 +77,10 @@ public:
 
     QString attachTo()    const { return m_attachTo; }
     QString mainQmlUrl()  const { return m_mainQmlUrl; }
+    QString launchQmlPath() const { return m_launchQmlPath; }
     void setAttachTo(const QString &v)   { if (m_attachTo != v)    { m_attachTo = v;    emit attachToChanged(); } }
     void setMainQmlUrl(const QString &v) { if (m_mainQmlUrl != v)  { m_mainQmlUrl = v;  emit mainQmlUrlChanged(); } }
+    void setLaunchQmlPath(const QString &v) { if (m_launchQmlPath != v) { m_launchQmlPath = v; emit launchQmlPathChanged(); } }
 
 signals:
     void nameChanged();
@@ -89,6 +94,7 @@ signals:
     void maxRestartsChanged();
     void attachToChanged();
     void mainQmlUrlChanged();
+    void launchQmlPathChanged();
 
 private:
     QString m_name;
@@ -103,6 +109,7 @@ private:
     int m_maxRestarts = 5;
     QString m_attachTo;
     QString m_mainQmlUrl;
+    QString m_launchQmlPath;
 };
 
 // ---------------------------------------------------------------------------

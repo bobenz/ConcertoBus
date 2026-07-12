@@ -158,6 +158,10 @@ LaunchSpec {
     importPaths: []             // extra QML import search paths (relative to this dir)
     mainQml:     "App.qml"      // which file to load as the root component
 
+    // Optional: spawn this executable instead of hosting the app in-process
+    // (needed for non-QML apps — see "Non-QML clients" below).
+    // exe:  "python"
+
     // Optional: inject into an existing host rather than spawning a new window.
     // attachTo:  "ShellApp"
 
@@ -167,9 +171,19 @@ LaunchSpec {
 }
 ```
 
-When `attachTo` is set, `pm.exe` does **not** spawn a new process when
-`launch("MyApp")` is called. Instead it sends an `inject` push directly to
-the named running client.
+`pm.exe` picks one of three modes per app, in this order:
+
+1. **`attachTo` set** — no process spawned. `launch("MyApp")` sends an `inject`
+   push directly to the named running client instead.
+2. **`exe` set** — spawns that executable as a real OS process (`QProcess`),
+   communicating over stdio or TCP per `transport`.
+3. **Neither set (the default)** — `pm.exe` loads `Launch.qml`/`mainQml`
+   directly inside its own process, one dedicated `QQmlEngine` per app, instead
+   of spawning `client.exe`. This is the default for ordinary QML apps and the
+   only mode available on platforms that can't spawn arbitrary child processes
+   (e.g. Android). Apps still communicate exactly the same way — same
+   `busClient` API, same `Router`/tag-subscribe semantics — only the transport
+   underneath differs (`InProcessTransport` instead of a real pipe/socket).
 
 ### `App.qml`
 
@@ -177,8 +191,9 @@ the named running client.
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 
-// busClient is injected into QML context by client.exe
-// It is an AbstractBusClient instance (StdioBusClient or BusClient).
+// busClient is set as a QML context property by whatever hosts this app:
+// client.exe (StdioBusClient/BusClient) if exe/attachTo is set, or pm.exe
+// itself (InProcessBusClient) in the default in-process mode.
 
 Item {
     // Subscribe at runtime (supplements subscribes[] in Launch.qml)
@@ -205,8 +220,10 @@ Item {
 
 ## `busClient` API reference
 
-`busClient` is set as a QML context property by `client.exe`. Its type is
-`AbstractBusClient` — the same interface whether transport is stdio or TCP.
+`busClient` is set as a QML context property by whatever hosts the app
+(`client.exe` or `pm.exe` itself for in-process apps). Its type is
+`AbstractBusClient` — the same interface regardless of transport (stdio, TCP,
+or in-process).
 
 ```qml
 // Properties
@@ -485,7 +502,10 @@ if __name__ == "__main__":
 ```
 
 Register this process in `config.qml` like any other app — point `path` at a
-directory containing a `Launch.qml` that sets `exe` to the Python interpreter:
+directory containing a `Launch.qml` that sets `exe` to the Python interpreter.
+`exe` must be set here: leaving it empty is what tells `pm.exe` to load
+`Launch.qml`/`mainQml` in-process instead (see below), which only makes sense
+for QML apps.
 
 ```qml
 // PySensor/Launch.qml
@@ -493,7 +513,9 @@ import ConcertoBus 1.0
 LaunchSpec {
     name:      "PySensor"
     transport: "stdio"
-    mainQml:   ""          // not used — exe is set directly
+    exe:       "python"        // or an absolute path to the interpreter
+    args:      ["sensor.py"]
+    mainQml:   ""               // not used — exe is set directly
 }
 ```
 
@@ -688,7 +710,7 @@ build\RelWithDebInfo\pm.exe -c demo\xmpp-demo\runner-b\config.qml
 |---------|-------------|
 | `{"error":"not_registered"}` | Sent a command before `register` completed |
 | `{"error":"name_taken"}` | Another client already used this name |
-| `{"error":"unknown_process"}` | `launch` name not in config or `exe` missing and `attachTo` empty |
+| `{"error":"unknown_process"}` | `launch` name not in config |
 | `{"error":"target_not_found"}` | `inject` target not registered — it hasn't started yet |
 | Message not received | Check tag spelling; check subscriber is online before publish or relies on queue drain |
 | `Cannot create window: no screens` | `client.exe` built with `QCoreApplication` — needs `QGuiApplication` |

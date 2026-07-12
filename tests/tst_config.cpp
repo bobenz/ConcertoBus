@@ -65,15 +65,56 @@ private slots:
         QCOMPARE(p0->name(), QStringLiteral("App1"));
         QCOMPARE(p0->subscribes(), QStringList({"sensor", "control"}));
         QCOMPARE(p0->transport(), QStringLiteral("stdio"));
+        // Neither exe nor attachTo declared: in-process marker (exe empty,
+        // launchQmlPath populated) instead of the old client.exe default-fill.
+        QVERIFY(p0->exe().isEmpty());
+        QVERIFY(p0->attachTo().isEmpty());
+        QVERIFY(p0->launchQmlPath().endsWith(QStringLiteral("Launch.qml")));
 
         ProcessDef *p1 = cfg->processList().at(1);
         QCOMPARE(p1->name(), QStringLiteral("App2"));
         QCOMPARE(p1->transport(), QStringLiteral("tcp"));
         QCOMPARE(p1->subscribes(), QStringList({"display"}));
+        QVERIFY(p1->exe().isEmpty());
+        QVERIFY(p1->launchQmlPath().endsWith(QStringLiteral("Launch.qml")));
 
         TransportDef *t0 = cfg->transportList().at(0);
         QCOMPARE(t0->plugin(), QStringLiteral("tcp"));
         QCOMPARE(t0->port(), 49152);
+
+        delete cfg;
+    }
+
+    void test_explicitExeStillSpawns()
+    {
+        // A Launch.qml that declares exe must still spawn a real process,
+        // not fall into the in-process default.
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+
+        const QString appDir = QDir(tmpDir.path()).filePath("PyApp");
+        QVERIFY(QDir().mkpath(appDir));
+        QVERIFY(writeFile(appDir, "Launch.qml",
+            "import ConcertoBus 1.0\n"
+            "LaunchSpec { name: \"PyApp\"; transport: \"stdio\"; exe: \"python\"; args: [\"sensor.py\"] }\n"
+        ));
+
+        const QString configQml =
+            "import ConcertoBusConfig 1.0\n"
+            "BusConfig {\n"
+            "    App { path: \"PyApp\" }\n"
+            "}\n";
+        QVERIFY(writeFile(tmpDir.path(), "config.qml", configQml));
+
+        BusConfigLoader loader;
+        BusConfig *cfg = loader.load(QDir(tmpDir.path()).filePath("config.qml"));
+        QVERIFY2(cfg, qPrintable(loader.errorString()));
+
+        QCOMPARE(cfg->processList().size(), 1);
+        ProcessDef *p0 = cfg->processList().at(0);
+        QVERIFY(p0->exe().endsWith(QStringLiteral("python")));
+        QCOMPARE(p0->args(), QStringList{"sensor.py"});
+        QVERIFY(p0->attachTo().isEmpty());
 
         delete cfg;
     }

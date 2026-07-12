@@ -1,6 +1,5 @@
 #include "BusConfigLoader.h"
 #include "LaunchSpecReader.h"
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QQmlComponent>
@@ -42,8 +41,6 @@ BusConfig *BusConfigLoader::load(const QString &qmlFilePath)
 
     // Expand each AppDef → read Launch.qml → synthesize ProcessDef.
     const QString configDir = QFileInfo(absPath).absoluteDir().absolutePath();
-    const QString clientExe = QDir(QCoreApplication::applicationDirPath())
-                                  .absoluteFilePath(QStringLiteral("client.exe"));
 
     for (AppDef *app : config->appList()) {
         const QString appDir   = QDir(configDir).absoluteFilePath(app->path());
@@ -80,6 +77,7 @@ BusConfig *BusConfigLoader::load(const QString &qmlFilePath)
         def->setName(spec->name());
         def->setTransport(spec->transport());
         def->setSubscribes(spec->subscribes());
+        def->setLaunchQmlPath(launchQml);
 
         if (!spec->attachTo().isEmpty()) {
             // Inject-style app: no process to spawn; daemon sends inject to target.
@@ -89,15 +87,18 @@ BusConfig *BusConfigLoader::load(const QString &qmlFilePath)
             def->setMainQmlUrl(mainQmlUrl);
             qInfo() << "[BusConfigLoader] InjectApp:" << spec->name()
                     << "→" << spec->attachTo();
+        } else if (spec->exe().isEmpty()) {
+            // No exe declared: load Launch.qml directly inside the daemon (one
+            // QQmlEngine per app) instead of spawning a process. def->exe() stays
+            // empty — ProcessManager reads that as the in-process marker.
+            if (app->autoLaunch())
+                def->start();
+            qInfo() << "[BusConfigLoader] App:" << spec->name()
+                    << "→ in-process"
+                    << "autoLaunch:" << app->autoLaunch();
         } else {
-            // If exe is declared in Launch.qml use it; otherwise default to client.exe + launchQml.
-            if (spec->exe().isEmpty()) {
-                def->setExe(clientExe);
-                def->setArgs({launchQml});
-            } else {
-                def->setExe(QDir(appDir).absoluteFilePath(spec->exe()));
-                def->setArgs(spec->args());
-            }
+            def->setExe(QDir(appDir).absoluteFilePath(spec->exe()));
+            def->setArgs(spec->args());
             def->setWorkingDir(spec->workingDir().isEmpty()
                 ? appDir
                 : QDir(appDir).absoluteFilePath(spec->workingDir()));

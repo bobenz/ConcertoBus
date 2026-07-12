@@ -17,7 +17,6 @@ public:
     // AbstractBusClient
     QString name() const override { return m_name; }
     void setName(const QString &name) override;
-    bool isConnected() const override { return m_registered; }
 
     Q_INVOKABLE void connectToBus() override;
     Q_INVOKABLE void subscribe(const QString &tag) override;
@@ -35,7 +34,6 @@ private:
     void startReading();
 
     QString  m_name;
-    bool     m_registered = false;
     QFile   *m_stdout = nullptr;
     QThread *m_thread = nullptr;
 };

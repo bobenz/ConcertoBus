@@ -32,6 +32,7 @@ target_link_libraries(BusConfigLib PUBLIC Qt6::Core Qt6::Qml)
 qt_add_library(BusProcessManager STATIC
     bus/ProcessManager.h
     bus/ProcessManager.cpp
+    bus/IInProcessHost.h
 )
 target_include_directories(BusProcessManager PUBLIC bus)
 target_link_libraries(BusProcessManager PUBLIC Qt6::Core BusConfigLib)
@@ -116,6 +117,20 @@ qt_add_library(ConcertoBusClient STATIC
 target_include_directories(ConcertoBusClient PUBLIC client)
 target_link_libraries(ConcertoBusClient PUBLIC Qt6::Core Qt6::Network Qt6::Qml)
 
+# ── In-process app hosting (daemon-only; one QQmlEngine per app) ──────────────
+# Kept out of BusProcessManager/BusCoreLib so those (and their unit tests) stay
+# free of Gui/Quick — only ConcertoBusDaemon links this.
+qt_add_library(BusInProcessHost STATIC
+    bus/InProcessTransport.h
+    bus/InProcessTransport.cpp
+    client/InProcessBusClient.h
+    client/InProcessBusClient.cpp
+)
+target_include_directories(BusInProcessHost PUBLIC bus client)
+target_link_libraries(BusInProcessHost PUBLIC
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick ConcertoBusClient
+)
+
 # ── QML plugin (exports BusClient, StdioBusClient, LaunchSpec) ───────────────
 qt_add_qml_module(ConcertoBusQml
     URI ConcertoBus
@@ -168,10 +183,11 @@ qt_add_executable(ConcertoBusDaemon
 set_target_properties(ConcertoBusDaemon PROPERTIES OUTPUT_NAME "pm")
 target_include_directories(ConcertoBusDaemon PRIVATE bus)
 target_link_libraries(ConcertoBusDaemon PRIVATE
-    Qt6::Core Qt6::Network Qt6::Qml
+    Qt6::Core Qt6::Network Qt6::Gui Qt6::Qml Qt6::Quick
     BusConfigLib
     BusProcessManager
     BusCoreLib
+    BusInProcessHost
 )
 
 # ── Tests ─────────────────────────────────────────────────────────────────────

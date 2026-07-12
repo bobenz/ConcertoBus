@@ -1,10 +1,11 @@
 #include "BusCore.h"
 #include "IBusTransport.h"
 #include "IBusGateway.h"
+#include "InProcessTransport.h"
 #include "ProcessManager.h"
 #include "config/BusConfigLoader.h"
 #include "config/BusConfigTypes.h"
-#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
@@ -60,9 +61,14 @@ static IBusTransport *loadTransport(const QString &pluginsDir, const QString &ke
 
 int main(int argc, char *argv[])
 {
-    QCoreApplication app(argc, argv);
+    // QGuiApplication (not QCoreApplication): in-process apps may load real
+    // windowed QML (e.g. ApplicationWindow) directly inside this process.
+    QGuiApplication app(argc, argv);
     app.setApplicationName("ConcertoBusDaemon");
     app.setApplicationVersion("2.0");
+    // Closing one in-process app's window (e.g. ShellApp) must not quit the
+    // daemon while other apps / the bus itself are still running.
+    app.setQuitOnLastWindowClosed(false);
 
     QCommandLineParser parser;
     parser.addHelpOption();
@@ -96,6 +102,13 @@ int main(int argc, char *argv[])
 
     BusCore core;
     core.setProcessManager(&pm);
+
+    // In-process apps: one QQmlEngine per app, loaded directly inside this
+    // daemon instead of a spawned QProcess. Wired generically like any other
+    // IBusTransport — BusCore needs no special-casing for this mode.
+    InProcessTransport inProcessTransport;
+    pm.setInProcessHost(&inProcessTransport);
+    core.addTransport(&inProcessTransport, /*reparent=*/false);
 
     // Load transport plugins declared in config.
     for (TransportDef *td : config->transportList()) {

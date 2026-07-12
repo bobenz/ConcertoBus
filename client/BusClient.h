@@ -31,15 +31,11 @@ public:
     Q_INVOKABLE void publish(const QString &to, const QJsonObject &data) override;
     Q_INVOKABLE void injectQml(const QString &target, const QString &name,
                                const QString &url = {}, const QString &source = {}) override;
-
-    // Process-control commands (TCP clients only)
-    Q_INVOKABLE void launch(const QString &name);
+    Q_INVOKABLE void launch(const QString &name) override;
 
 signals:
     void hostChanged();
     void portChanged();
-    void launchReady(const QString &name);
-    void launchError(const QString &name, const QString &reason);
 
 private slots:
     void onConnected();
@@ -56,5 +52,4 @@ private:
     QString     m_host = QStringLiteral("127.0.0.1");
     int         m_port = 49152;
     QString     m_name;
-    bool        m_registered = false;
 };

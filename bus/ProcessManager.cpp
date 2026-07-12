@@ -1,4 +1,5 @@
 #include "ProcessManager.h"
+#include "IInProcessHost.h"
 #include "config/BusConfigTypes.h"
 
 #include <QDir>
@@ -32,8 +33,6 @@ bool ProcessManager::load(BusConfig *config, const QString &configDir)
     for (ProcessDef *def : config->processList()) {
         if (def->name().isEmpty())
             continue;
-        if (def->exe().isEmpty() && def->attachTo().isEmpty())
-            continue;
 
         Entry e;
         e.exe          = def->exe();
@@ -47,6 +46,14 @@ bool ProcessManager::load(BusConfig *config, const QString &configDir)
         e.autoRestart  = def->autoRestart();
         e.restartDelayMs = def->restartDelay();
         e.maxRestarts  = def->maxRestarts();
+
+        // Neither exe nor attachTo set: load Launch.qml directly inside the
+        // daemon (one QQmlEngine per app) instead of spawning a QProcess.
+        if (def->exe().isEmpty() && def->attachTo().isEmpty()) {
+            e.inProcess     = true;
+            e.launchQmlPath = def->launchQmlPath();
+        }
+
         m_entries.insert(def->name(), e);
     }
 
@@ -80,6 +87,10 @@ bool ProcessManager::launch(const QString &name)
         return false;
 
     Entry &e = m_entries[name];
+
+    if (e.inProcess)
+        return m_inProcessHost && m_inProcessHost->launch(name, e.launchQmlPath);
+
     if (e.process && e.process->state() != QProcess::NotRunning)
         return true; // already running
 
@@ -141,6 +152,12 @@ void ProcessManager::kill(const QString &name)
     if (!m_entries.contains(name))
         return;
     Entry &e = m_entries[name];
+
+    if (e.inProcess) {
+        if (m_inProcessHost) m_inProcessHost->kill(name);
+        return;
+    }
+
     if (e.process && e.process->state() != QProcess::NotRunning) {
         e.autoRestart = false; // prevent auto-restart on kill
         e.process->kill();
@@ -149,6 +166,14 @@ void ProcessManager::kill(const QString &name)
 
 void ProcessManager::restart(const QString &name)
 {
+    if (m_entries.contains(name) && m_entries[name].inProcess) {
+        // Engine teardown/creation is synchronous C++ — no QProcess::finished to wait for.
+        kill(name);
+        launch(name);
+        emit processRestarted(name);
+        return;
+    }
+
     kill(name);
     // kill() is async — wait for finished, then re-launch.
     // Use a QMetaObject::Connection kept in a shared_ptr so the lambda can
@@ -180,8 +205,11 @@ QProcess *ProcessManager::processFor(const QString &name) const
 bool ProcessManager::isRunning(const QString &name) const
 {
     auto it = m_entries.find(name);
-    return it != m_entries.end() && it->process
-           && it->process->state() == QProcess::Running;
+    if (it == m_entries.end())
+        return false;
+    if (it->inProcess)
+        return m_inProcessHost && m_inProcessHost->isRunning(name);
+    return it->process && it->process->state() == QProcess::Running;
 }
 
 QStringList ProcessManager::names() const

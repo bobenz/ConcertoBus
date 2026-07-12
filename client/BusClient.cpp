@@ -33,8 +33,7 @@ void BusClient::setName(const QString &n)
     m_name = n;
     emit nameChanged();
     if (isConnected() && !n.isEmpty())
-        sendCmd(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("register")},
-                            {QStringLiteral("name"), n}});
+        sendCmd(makeRegisterCmd(n));
 }
 
 bool BusClient::isConnected() const
@@ -50,46 +49,34 @@ void BusClient::connectToBus()
 
 void BusClient::subscribe(const QString &tag)
 {
-    sendCmd(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("subscribe")},
-                        {QStringLiteral("tag"), tag}});
+    sendCmd(makeSubscribeCmd(tag));
 }
 
 void BusClient::unsubscribe(const QString &tag)
 {
-    sendCmd(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("unsubscribe")},
-                        {QStringLiteral("tag"), tag}});
+    sendCmd(makeUnsubscribeCmd(tag));
 }
 
 void BusClient::publish(const QString &to, const QJsonObject &data)
 {
-    sendCmd(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("publish")},
-                        {QStringLiteral("to"),   to},
-                        {QStringLiteral("data"), data}});
+    sendCmd(makePublishCmd(to, data));
 }
 
 void BusClient::launch(const QString &name)
 {
-    sendCmd(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("launch")},
-                        {QStringLiteral("name"), name}});
+    sendCmd(makeLaunchCmd(name));
 }
 
 void BusClient::injectQml(const QString &target, const QString &name,
                            const QString &url, const QString &source)
 {
-    QJsonObject cmd;
-    cmd[QStringLiteral("cmd")]    = QStringLiteral("inject");
-    cmd[QStringLiteral("target")] = target;
-    cmd[QStringLiteral("name")]   = name;
-    if (!url.isEmpty())    cmd[QStringLiteral("url")]    = url;
-    if (!source.isEmpty()) cmd[QStringLiteral("source")] = source;
-    sendCmd(cmd);
+    sendCmd(makeInjectCmd(target, name, url, source));
 }
 
 void BusClient::onConnected()
 {
     if (!m_name.isEmpty()) {
-        sendCmd(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("register")},
-                            {QStringLiteral("name"), m_name}});
+        sendCmd(makeRegisterCmd(m_name));
     }
     // connectedChanged() is emitted from processLine() on {"ok":true}
 }
@@ -128,44 +115,6 @@ void BusClient::processLine(const QByteArray &line)
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) return;
-    const QJsonObject msg = doc.object();
 
-    if (msg[QStringLiteral("push")].toBool()) {
-        const QJsonObject data = msg[QStringLiteral("data")].toObject();
-        if (data[QStringLiteral("inject")].toBool()) {
-            emit injectionRequested(
-                data[QStringLiteral("name")].toString(),
-                data[QStringLiteral("url")].toString(),
-                data[QStringLiteral("source")].toString());
-            return;
-        }
-        emit messageReceived(
-            msg[QStringLiteral("from")].toString(),
-            msg[QStringLiteral("sender")].toString(),
-            data);
-        return;
-    }
-    if (msg.contains(QStringLiteral("event"))) {
-        const QString event = msg[QStringLiteral("event")].toString();
-        const QString name  = msg[QStringLiteral("name")].toString();
-        if (event == QLatin1String("process_started"))
-            emit launchReady(name);
-        else if (event == QLatin1String("process_stopped") || event == QLatin1String("process_crashed"))
-            emit launchError(name, event);
-        // "launching" is informational — silently ignored
-        return;
-    }
-    if (msg.contains(QStringLiteral("error"))) {
-        const QString e = msg[QStringLiteral("error")].toString();
-        if (e == QLatin1String("unknown_process") || e == QLatin1String("launch_failed"))
-            emit launchError(msg[QStringLiteral("name")].toString(), e);
-        else
-            emit errorOccurred(e);
-        return;
-    }
-    // {"ok":true} is the register acknowledgement
-    if (msg[QStringLiteral("ok")].toBool() && !m_registered) {
-        m_registered = true;
-        emit connectedChanged();
-    }
+    dispatchIncoming(doc.object());
 }

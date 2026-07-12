@@ -86,27 +86,22 @@ void StdioBusClient::connectToBus()
 {
     startReading();
     if (!m_name.isEmpty())
-        sendJson(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("register")},
-                             {QStringLiteral("name"), m_name}});
+        sendJson(makeRegisterCmd(m_name));
 }
 
 void StdioBusClient::subscribe(const QString &tag)
 {
-    sendJson(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("subscribe")},
-                         {QStringLiteral("tag"), tag}});
+    sendJson(makeSubscribeCmd(tag));
 }
 
 void StdioBusClient::unsubscribe(const QString &tag)
 {
-    sendJson(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("unsubscribe")},
-                         {QStringLiteral("tag"), tag}});
+    sendJson(makeUnsubscribeCmd(tag));
 }
 
 void StdioBusClient::publish(const QString &to, const QJsonObject &data)
 {
-    sendJson(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("publish")},
-                         {QStringLiteral("to"),   to},
-                         {QStringLiteral("data"), data}});
+    sendJson(makePublishCmd(to, data));
 }
 
 void StdioBusClient::sendJson(const QJsonObject &obj)
@@ -136,51 +131,16 @@ void StdioBusClient::processLine(const QByteArray &line)
     const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) return;
 
-    const QJsonObject obj = doc.object();
-
-    if (obj.contains(QStringLiteral("error"))) {
-        emit errorOccurred(obj[QStringLiteral("error")].toString());
-        return;
-    }
-
-    if (obj[QStringLiteral("ok")].toBool()) {
-        if (!m_registered) {
-            m_registered = true;
-            emit connectedChanged();
-        }
-        return;
-    }
-
-    if (obj[QStringLiteral("push")].toBool()) {
-        const QJsonObject data = obj[QStringLiteral("data")].toObject();
-        if (data[QStringLiteral("inject")].toBool()) {
-            emit injectionRequested(
-                data[QStringLiteral("name")].toString(),
-                data[QStringLiteral("url")].toString(),
-                data[QStringLiteral("source")].toString());
-            return;
-        }
-        emit messageReceived(
-            obj[QStringLiteral("from")].toString(),
-            obj[QStringLiteral("sender")].toString(),
-            data);
-    }
+    dispatchIncoming(doc.object());
 }
 
 void StdioBusClient::launch(const QString &name)
 {
-    sendJson(QJsonObject{{QStringLiteral("cmd"),  QStringLiteral("launch")},
-                         {QStringLiteral("name"), name}});
+    sendJson(makeLaunchCmd(name));
 }
 
 void StdioBusClient::injectQml(const QString &target, const QString &name,
                                 const QString &url, const QString &source)
 {
-    QJsonObject cmd;
-    cmd[QStringLiteral("cmd")]    = QStringLiteral("inject");
-    cmd[QStringLiteral("target")] = target;
-    cmd[QStringLiteral("name")]   = name;
-    if (!url.isEmpty())    cmd[QStringLiteral("url")]    = url;
-    if (!source.isEmpty()) cmd[QStringLiteral("source")] = source;
-    sendJson(cmd);
+    sendJson(makeInjectCmd(target, name, url, source));
 }
